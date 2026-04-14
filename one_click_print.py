@@ -126,7 +126,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:  #UI elemen
     )
     return parser.parse_args(argv)
 #
-
+# This function is used to pick a folder from a folder dialog
 def pick_folder_dialog() -> Path | None:
     """Show a native folder dialog; return the chosen directory or None if cancelled."""
     import tkinter as tk
@@ -140,8 +140,8 @@ def pick_folder_dialog() -> Path | None:
     if not chosen:
         return None
     return Path(chosen).resolve()
-##
 
+# This function is used to resolve the print folder from the command line, environment variable, or folder dialog
 def resolve_print_folder(cli_folder: str | None, use_pick: bool) -> Path:
     """Decide which directory to print: CLI, then env, then --pick, then ``PRINT_FOLDER``.
 
