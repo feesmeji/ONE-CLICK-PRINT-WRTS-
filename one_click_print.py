@@ -125,7 +125,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:  #UI elemen
         help="Open a folder picker dialog instead of using a path (ignored if FOLDER is given).",
     )
     return parser.parse_args(argv)
-
+#
 
 def pick_folder_dialog() -> Path | None:
     """Show a native folder dialog; return the chosen directory or None if cancelled."""
