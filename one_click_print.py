@@ -140,7 +140,7 @@ def pick_folder_dialog() -> Path | None:
     if not chosen:
         return None
     return Path(chosen).resolve()
-
+##
 
 def resolve_print_folder(cli_folder: str | None, use_pick: bool) -> Path:
     """Decide which directory to print: CLI, then env, then --pick, then ``PRINT_FOLDER``.
