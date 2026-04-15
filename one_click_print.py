@@ -65,6 +65,10 @@ SUMATRA_CANDIDATES = [
 PDF_SETTINGS_TRAY1_YELLOW = "simplex,bin=1"
 PDF_SETTINGS_TRAY2_PINK   = "simplex,bin=3"
 PDF_SETTINGS_MAIN_WHITE   = "simplex"
+# Per-file copy counts by routing rule.
+YELLOW_COPY_COUNT = 3
+PINK_COPY_COUNT = 1
+WHITE_COPY_COUNT = 6
 # If True, pink PDFs ignore ``bin=`` and use the printer queue default paper
 # source from Windows Printing Preferences (recommended when pink maps to bypass).
 PINK_USE_PRINTER_DEFAULT_SOURCE = False
@@ -215,7 +219,7 @@ def _stem_tokens(stem: str) -> list[str]:
     return [t for t in re.split(r"[^a-zA-Z0-9]+", stem.lower()) if t]  #seperates filename into tokens like line ins 4401 seperately
 
 
-def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str]:
+def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str, int]:
     """Pick Sumatra print settings for a PDF from the filename stem (without ``.pdf``).
 
     The first matching rule wins: yellow tray (ins/inspection), then pink
@@ -226,8 +230,9 @@ def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str]:
         stem: Filename without extension, e.g. ``"order_print_slip"``.
 
     Returns:
-        ``(print_settings, label, printer_name)`` for Sumatra's ``-print-settings``,
-        a short label for logs, and the target printer queue.
+        ``(print_settings, label, printer_name, copies)`` for Sumatra's
+        ``-print-settings``, a short label for logs, the target printer queue, and
+        the number of copies to print for this routed file.
     """
     s = stem.lower()
     toks = _stem_tokens(stem)
@@ -250,20 +255,35 @@ def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str]:
         queue_white = str(PDF_QUEUE_WHITE)
 
         if "inspection" in s or "ins" in toks:
-            return (settings_yellow, "yellow queue (ins/inspection)", queue_yellow)
+            return (
+                settings_yellow,
+                "yellow queue (ins/inspection)",
+                queue_yellow,
+                YELLOW_COPY_COUNT,
+            )
         if "writeup" in s or "wrt" in toks or "cam" in toks:
-            return (pink_settings, "pink queue (wrt/cam/writeup)", queue_pink)
+            return (
+                pink_settings,
+                "pink queue (wrt/cam/writeup)",
+                queue_pink,
+                PINK_COPY_COUNT,
+            )
         if "print" in s:
-            return (white_settings, "white queue (print)", queue_white)
-        return (white_settings, "white queue (default)", queue_white)
+            return (white_settings, "white queue (print)", queue_white, WHITE_COPY_COUNT)
+        return (white_settings, "white queue (default)", queue_white, WHITE_COPY_COUNT)
 
     if "inspection" in s or "ins" in toks:
-        return (PDF_SETTINGS_TRAY1_YELLOW, "yellow tray (ins/inspection)", base_printer)
+        return (
+            PDF_SETTINGS_TRAY1_YELLOW,
+            "yellow tray (ins/inspection)",
+            base_printer,
+            YELLOW_COPY_COUNT,
+        )
     if "writeup" in s or "wrt" in toks or "cam" in toks:
-        return (pink_settings, "pink tray (wrt/cam/writeup)", base_printer)
+        return (pink_settings, "pink tray (wrt/cam/writeup)", base_printer, PINK_COPY_COUNT)
     if "print" in s:
-        return (white_settings, "main tray (print)", base_printer)
-    return (white_settings, "main tray (default)", base_printer)
+        return (white_settings, "main tray (print)", base_printer, WHITE_COPY_COUNT)
+    return (white_settings, "main tray (default)", base_printer, WHITE_COPY_COUNT)
 
 
 def print_pdf_sumatra(
@@ -532,16 +552,18 @@ def main() -> int:
         try:
             if ext == ".pdf":
                 rule = pdf_rule_and_settings(path.stem, printer)
-                settings, label, target_printer = rule
+                settings, label, target_printer, copies = rule
                 if PDF_PRINT_ENGINE == "sumatra" and sumatra:
-                    print_pdf_sumatra(path, target_printer, sumatra, settings)
+                    for _ in range(copies):
+                        print_pdf_sumatra(path, target_printer, sumatra, settings)
                     print(
-                        f"  OK (Sumatra) {path.name} → {label} on {target_printer} [{settings}]"
+                        f"  OK (Sumatra) {path.name} → {label} x{copies} on {target_printer} [{settings}]"
                     )
                 else:
-                    print_via_shell_execute_on_printer(path, target_printer)
+                    for _ in range(copies):
+                        print_via_shell_execute_on_printer(path, target_printer)
                     print(
-                        f"  OK (shell)   {path.name} → {label} on {target_printer}",
+                        f"  OK (shell)   {path.name} → {label} x{copies} on {target_printer}",
                     )
                     time.sleep(SHELLEXECUTE_PRINT_DELAY_SEC)
             elif ext in IMAGE_EXTENSIONS:
