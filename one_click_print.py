@@ -12,7 +12,7 @@ PDF keyword routing (first matching rule wins; stem = name without .pdf)
 ------------------------------------------------------------------------
   Yellow (tray 1):  \"inspection\" anywhere in the stem, or a whole token \"ins\"
                     (split on non-alphanumeric), so \"instructions\" does not match \"ins\".
-  Pink (tray 2):    \"writeup\" in stem, or tokens \"wrt\" or \"cam\".
+  Pink (tray 2):    \"writeup\" in stem, or tokens \"wrt\" or \"cam\ multi".
   White (main):     substring \"print\" in stem (e.g. order_print_slip).
 
 Unmatched PDFs are skipped. Tune PDF_SETTINGS_* bin= values for your Toshiba.
@@ -223,7 +223,7 @@ def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str, 
     """Pick Sumatra print settings for a PDF from the filename stem (without ``.pdf``).
 
     The first matching rule wins: yellow tray (ins/inspection), then pink
-    (writeup / wrt / cam), then main white (substring ``print``). If nothing
+    (writeup / wrt / cam / multi), then main white (substring ``print``). If nothing
     matches, the file defaults to main white.
 
     Args:
@@ -261,10 +261,10 @@ def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str, 
                 queue_yellow,
                 YELLOW_COPY_COUNT,
             )
-        if "writeup" in s or "wrt" in toks or "cam" in toks:
+        if "writeup" in s or "wrt" in toks or "cam" in toks or "multi" in toks:
             return (
                 pink_settings,
-                "pink queue (wrt/cam/writeup)",
+                "pink queue (wrt/cam/writeup/multi)",
                 queue_pink,
                 PINK_COPY_COUNT,
             )
@@ -279,8 +279,8 @@ def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str, 
             base_printer,
             YELLOW_COPY_COUNT,
         )
-    if "writeup" in s or "wrt" in toks or "cam" in toks:
-        return (pink_settings, "pink tray (wrt/cam/writeup)", base_printer, PINK_COPY_COUNT)
+    if "writeup" in s or "wrt" in toks or "cam" in toks or "multi" in toks:
+        return (pink_settings, "pink tray (wrt/cam/writeup/multi)", base_printer, PINK_COPY_COUNT)
     if "print" in s:
         return (white_settings, "main tray (print)", base_printer, WHITE_COPY_COUNT)
     return (white_settings, "main tray (default)", base_printer, WHITE_COPY_COUNT)
