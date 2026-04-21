@@ -62,13 +62,13 @@ SUMATRA_CANDIDATES = [
 
 # Sumatra -print-settings per Toshiba tray (comma-separated). Adjust bin= until
 # each job exits the correct tray (main white, tray 1 yellow, tray 2 pink).
-PDF_SETTINGS_TRAY1_YELLOW = "simplex,bin=1"
-PDF_SETTINGS_TRAY2_PINK   = "simplex,bin=3"
-PDF_SETTINGS_MAIN_WHITE   = "simplex"
+PDF_SETTINGS_TRAY1_YELLOW = "fit,portrait,simplex,bin=1"
+PDF_SETTINGS_TRAY2_PINK   = "fit,portrait,simplex,bin=3"
+PDF_SETTINGS_MAIN_WHITE   = "fit,portrait,simplex"
 # Per-file copy counts by routing rule.
-YELLOW_COPY_COUNT = 3
+YELLOW_COPY_COUNT = 1
 PINK_COPY_COUNT = 1
-WHITE_COPY_COUNT = 6
+WHITE_COPY_COUNT = 1
 # If True, pink PDFs ignore ``bin=`` and use the printer queue default paper
 # source from Windows Printing Preferences (recommended when pink maps to bypass).
 PINK_USE_PRINTER_DEFAULT_SOURCE = False
@@ -471,6 +471,46 @@ def collect_files(folder: Path) -> list[Path]:
             files.append(p)
     return files
 
+def create_scaled_pdf(input_path: Path, scale: float) -> Path:
+    import fitz  # PyMuPDF
+    import tempfile
+
+    doc = fitz.open(input_path)
+    new_doc = fitz.open()
+
+    for page in doc:
+        rect = page.rect
+
+        # scale dimensions manually
+        new_width = rect.width * scale
+        new_height = rect.height * scale
+
+        new_page = new_doc.new_page(width=rect.width, height=rect.height)
+
+        # center the scaled content
+        x_offset = (rect.width - new_width) / 2
+        y_offset = (rect.height - new_height) / 2
+
+        new_rect = fitz.Rect(
+            x_offset,
+            y_offset,
+            x_offset + new_width,
+            y_offset + new_height,
+        )
+
+        new_page.show_pdf_page(
+            new_rect,   # where to place it
+            doc,
+            page.number
+        )
+
+    out_path = Path(tempfile.gettempdir()) / (input_path.stem + "_scaled_temp.pdf")
+
+    new_doc.save(out_path)
+    new_doc.close()
+    doc.close()
+
+    return out_path
 
 def main() -> int:
     """Script entry: validate environment, gather files, print each with the right path.
@@ -554,8 +594,29 @@ def main() -> int:
                 rule = pdf_rule_and_settings(path.stem, printer)
                 settings, label, target_printer, copies = rule
                 if PDF_PRINT_ENGINE == "sumatra" and sumatra:
+                    # ✅ Normal prints (unchanged)
                     for _ in range(copies):
                         print_pdf_sumatra(path, target_printer, sumatra, settings)
+
+                    # ✅ Extra scaled-down print ONLY for white prints
+                    # ✅ Extra scaled-down print ONLY for WHITE prints (reliable)
+                    # ✅ Extra scaled-down print ONLY for WHITE prints
+                    # White = anything that matched "print" OR defaulted to white
+                    print(f"DEBUG: label = '{label}'")
+                    is_white = "print" in path.stem.lower()
+
+                    if is_white:
+                        scaled_pdf = create_scaled_pdf(path, 0.6)
+
+                        try:
+                            print_pdf_sumatra(scaled_pdf, target_printer, sumatra, settings)
+                            print(f"  OK (scaled 60%) {scaled_pdf.name}")
+                        finally:
+                            try:
+                                scaled_pdf.unlink()
+                            except Exception:
+                                pass
+
                     print(
                         f"  OK (Sumatra) {path.name} → {label} x{copies} on {target_printer} [{settings}]"
                     )
