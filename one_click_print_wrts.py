@@ -1,27 +1,27 @@
 """
-One-click print: print files from a folder with tray + color settings.
+One-click print: print ONLY WRT-related PDFs in pink.
 
 Windows workflow
 ----------------
-- PDFs: SumatraPDF (-print-settings) per file. Filename keywords pick the tray
-  (see PDF routing below). Install SumatraPDF if possible.
-- Images (png, jpg, ...): GDI + DEVMODE using PRINT_SETTINGS (when enabled).
-- Other types: ShellExecute \"print\" — tray may not follow script settings.
+- PDFs: SumatraPDF (-print-settings) is used when available.
+- Only WRT-related filenames are printed.
+- Everything else is ignored.
 
-PDF keyword routing (first matching rule wins; stem = name without .pdf)
-------------------------------------------------------------------------
-  Yellow (tray 1):  \"inspection\" anywhere in the stem, or a whole token \"ins\"
-                    (split on non-alphanumeric), so \"instructions\" does not match \"ins\".
-  Pink (tray 2):    \"writeup\" in stem, or tokens \"wrt\" or \"cam\ multi\ 2nd op\ wickman\ dav\ davenport".
-  White (main):     substring \"print\" in stem (e.g. order_print_slip).
-
-Unmatched PDFs are skipped. Tune PDF_SETTINGS_* bin= values for your Toshiba.
-
-Discover bin numbers: Printer Properties → device settings, or try bin=1,2,3…
+WRT filename keywords (stem = name without .pdf)
+------------------------------------------------
+Printed in pink when stem matches any of:
+  - contains \"writeup\"
+  - token \"wrt\"
+  - token \"cam\"
+  - token \"multi\"
+  - contains/has tokens for \"2nd op\"
+  - token \"wickman\"
+  - token \"dav\"
+  - token \"davenport\"
 
 Choosing a folder
 -----------------
-- Pass a path on the command line: ``python one_click_print.py "D:\\Jobs\\Today"``
+- Pass a path on the command line: ``python one_click_print_wrts.py "D:\\Jobs\\Today"``
 - Or set env ``ONE_CLICK_PRINT_FOLDER`` to a directory path for that session.
 - Or use ``--pick`` to open a folder dialog (no path typed).
 - If none of the above, ``PRINT_FOLDER`` in this file is used (your usual default).
@@ -46,7 +46,7 @@ from pathlib import Path
 PRINT_FOLDER = Path(r"C:\path\to\your\print-queue-folder")
 
 # None = Windows default printer; otherwise exact name from Settings → Printers.
-PRINTER_NAME: str | None = "TOSHIBA e-STUDIO3518A NEW"
+PRINTER_NAME: str | None = "TOSHIBA e-STUDIO3518a NEW"
 
 # SumatraPDF: https://www.sumatrapdfreader.org/download-free-pdf-viewer
 # Common installs:
@@ -60,33 +60,15 @@ SUMATRA_CANDIDATES = [
     Path.home() / "AppData" / "Local" / "SumatraPDF" / "SumatraPDF.exe",
 ]
 
-# Sumatra -print-settings per Toshiba tray (comma-separated). Adjust bin= until
-# each job exits the correct tray (main white, tray 1 yellow, tray 2 pink).
-PDF_SETTINGS_TRAY1_YELLOW = "fit,portrait,simplex,bin=1"
-PDF_SETTINGS_TRAY2_PINK   = "fit,portrait,simplex,bin=3"
-PDF_SETTINGS_MAIN_WHITE   = "fit,portrait,simplex"
-# Per-file copy counts by routing rule.
-YELLOW_COPY_COUNT = 1
+# Sumatra -print-settings for pink tray output.
+PDF_SETTINGS_TRAY2_PINK = "fit,portrait,simplex,bin=3"
 PINK_COPY_COUNT = 1
-WHITE_COPY_COUNT = 1
-# If True, pink PDFs ignore ``bin=`` and use the printer queue default paper
-# source from Windows Printing Preferences (recommended when pink maps to bypass).
+# If True, pink PDFs ignore ``bin=`` and use the printer queue default paper source.
 PINK_USE_PRINTER_DEFAULT_SOURCE = False
-# If True, white/default PDFs ignore ``bin=`` and use the printer queue default
-# paper source from Windows Printing Preferences (recommended when white maps to bypass).
-WHITE_USE_PRINTER_DEFAULT_SOURCE = True
 
-# Reliable fallback for drivers that ignore bin=:
-# route each PDF type to a different Windows printer queue that already has the
-# tray preset in Printing Preferences.
-# Example queue names:
-#   TOSHIBA e-STUDIO3518A (Yellow)
-#   TOSHIBA e-STUDIO3518A (Pink)
-#   TOSHIBA e-STUDIO3518A (White)
+# Optional fallback queue routing for pink jobs only.
 USE_PDF_QUEUE_ROUTING = False
-PDF_QUEUE_YELLOW: str | None = None
 PDF_QUEUE_PINK: str | None = None
-PDF_QUEUE_WHITE: str | None = None
 
 # If True, only .pdf files in the folder are considered (typical for keyword routing).
 PRINT_ONLY_PDF = True
@@ -96,8 +78,8 @@ PRINT_ONLY_PDF = True
 # - "shell": uses your default PDF app (e.g., Adobe) for better rendering quality.
 PDF_PRINT_ENGINE = "sumatra"
 
-# Used for image printing when PRINT_ONLY_PDF is False.
-PRINT_SETTINGS = PDF_SETTINGS_MAIN_WHITE
+# Used for image printing when PRINT_ONLY_PDF is False (kept for compatibility).
+PRINT_SETTINGS = PDF_SETTINGS_TRAY2_PINK
 
 # Also print these extensions with the image path (GDI + DEVMODE).
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".gif", ".webp"}
@@ -127,6 +109,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:  #UI elemen
         "--pick",
         action="store_true",
         help="Open a folder picker dialog instead of using a path (ignored if FOLDER is given).",
+    )
+    parser.add_argument(
+        "--run",
+        action="store_true",
+        help=argparse.SUPPRESS,
     )
     return parser.parse_args(argv)
 #
@@ -204,10 +191,10 @@ def _sumatra_settings_without_bin(settings: str) -> str:
 
 
 def _queue_routing_ready() -> bool:
-    """Return True only when queue routing is enabled and all queue names are set."""
+    """Return True only when queue routing is enabled and pink queue name is set."""
     if not USE_PDF_QUEUE_ROUTING:
         return False
-    return bool(PDF_QUEUE_YELLOW and PDF_QUEUE_PINK and PDF_QUEUE_WHITE)
+    return bool(PDF_QUEUE_PINK)
 
 
 def _stem_tokens(stem: str) -> list[str]:
@@ -219,71 +206,38 @@ def _stem_tokens(stem: str) -> list[str]:
     return [t for t in re.split(r"[^a-zA-Z0-9]+", stem.lower()) if t]  #seperates filename into tokens like line ins 4401 seperately
 
 
-def pdf_rule_and_settings(stem: str, base_printer: str) -> tuple[str, str, str, int]:
-    """Pick Sumatra print settings for a PDF from the filename stem (without ``.pdf``).
-
-    The first matching rule wins: yellow tray (ins/inspection), then pink
-    (writeup / wrt / cam / multi/ 2nd op/ wickman/ dav/ davenport), then main white (substring ``print``). If nothing
-    matches, the file defaults to main white.
-
-    Args:
-        stem: Filename without extension, e.g. ``"order_print_slip"``.
-
-    Returns:
-        ``(print_settings, label, printer_name, copies)`` for Sumatra's
-        ``-print-settings``, a short label for logs, the target printer queue, and
-        the number of copies to print for this routed file.
-    """
+def is_wrt_related(stem: str) -> bool:
+    """Return True when filename stem looks like a WRT/writeup job."""
     s = stem.lower()
-    toks = _stem_tokens(stem)
+    toks = set(_stem_tokens(stem))
+    return (
+        "writeup" in s
+        or "wrt" in toks
+        or "cam" in toks
+        or "multi" in toks
+        or "wickman" in toks
+        or "dav" in toks
+        or "davenport" in toks
+        or "2nd op" in s
+        or ("2nd" in toks and "op" in toks)
+    )
+
+
+def pink_rule_settings(base_printer: str) -> tuple[str, str, str, int]:
+    """Return print settings/printer metadata for pink WRT prints."""
     pink_settings = (
         _sumatra_settings_without_bin(PDF_SETTINGS_TRAY2_PINK)
         if PINK_USE_PRINTER_DEFAULT_SOURCE
         else PDF_SETTINGS_TRAY2_PINK
     )
-    white_settings = (
-        _sumatra_settings_without_bin(PDF_SETTINGS_MAIN_WHITE)
-        if WHITE_USE_PRINTER_DEFAULT_SOURCE
-        else PDF_SETTINGS_MAIN_WHITE
-    )
-
     if _queue_routing_ready():
-        settings_yellow = _sumatra_settings_without_bin(PDF_SETTINGS_TRAY1_YELLOW)
-        settings_white = _sumatra_settings_without_bin(PDF_SETTINGS_MAIN_WHITE)
-        queue_yellow = str(PDF_QUEUE_YELLOW)
-        queue_pink = str(PDF_QUEUE_PINK)
-        queue_white = str(PDF_QUEUE_WHITE)
-
-        if "inspection" in s or "ins" in toks:
-            return (
-                settings_yellow,
-                "yellow queue (ins/inspection)",
-                queue_yellow,
-                YELLOW_COPY_COUNT,
-            )
-        if "writeup" in s or "wrt" in toks or "cam" in toks or "multi" in toks or "2nd op" in toks or "wickman" in toks or "dav" in toks or "davenport" in toks:
-            return (
-                pink_settings,
-                "pink queue (wrt/cam/writeup/multi/2nd op/wickman/dav/davenport)",
-                queue_pink,
-                PINK_COPY_COUNT,
-            )
-        if "print" in s:
-            return (white_settings, "white queue (print)", queue_white, WHITE_COPY_COUNT)
-        return (white_settings, "white queue (default)", queue_white, WHITE_COPY_COUNT)
-
-    if "inspection" in s or "ins" in toks:
         return (
-            PDF_SETTINGS_TRAY1_YELLOW,
-            "yellow tray (ins/inspection)",
-            base_printer,
-            YELLOW_COPY_COUNT,
+            pink_settings,
+            "pink queue (wrt-related)",
+            str(PDF_QUEUE_PINK),
+            PINK_COPY_COUNT,
         )
-    if "writeup" in s or "wrt" in toks or "cam" in toks or "multi" in toks or "2nd op" in toks or "wickman" in toks or "dav" in toks or "davenport" in toks:
-        return (pink_settings, "pink tray (wrt/cam/writeup/multi/2nd op/wickman/dav/davenport)", base_printer, PINK_COPY_COUNT)
-    if "print" in s:
-        return (white_settings, "main tray (print)", base_printer, WHITE_COPY_COUNT)
-    return (white_settings, "main tray (default)", base_printer, WHITE_COPY_COUNT)
+    return (pink_settings, "pink tray (wrt-related)", base_printer, PINK_COPY_COUNT)
 
 
 def print_pdf_sumatra(
@@ -517,8 +471,7 @@ def main() -> int:
 
     Parses arguments to get the print folder (see ``resolve_print_folder``), then
     resolves the printer, finds Sumatra (warns if missing), collects candidates,
-    and for each file routes PDFs through keyword rules + Sumatra, prints images
-    with DEVMODE, or uses ShellExecute. Prints status lines to stdout/stderr and
+    and for each PDF prints only WRT-related jobs in pink. Prints status lines and
     returns 0 on success, 1 on fatal setup errors or any per-file failure.
     """
     if sys.platform != "win32":
@@ -531,7 +484,7 @@ def main() -> int:
     except FileNotFoundError as e:
         print(str(e), file=sys.stderr)
         print(
-            "Usage: python one_click_print.py [FOLDER]   or   set ONE_CLICK_PRINT_FOLDER   or   --pick",
+            "Usage: python one_click_print_wrts.py [FOLDER]   or   set ONE_CLICK_PRINT_FOLDER   or   --pick",
             file=sys.stderr,
         )
         return 1
@@ -547,15 +500,6 @@ def main() -> int:
         print(f"No matching files in {print_folder}")
         return 0
 
-    if PDF_PRINT_ENGINE == "shell" and not _queue_routing_ready():
-        print(
-            "PDF_PRINT_ENGINE='shell' requires queue routing for reliable tray selection.\n"
-            "Set USE_PDF_QUEUE_ROUTING=True and configure PDF_QUEUE_YELLOW/PINK/WHITE "
-            "to exact Windows printer queue names.",
-            file=sys.stderr,
-        )
-        return 1
-
     sumatra = find_sumatra()
     if PDF_PRINT_ENGINE == "sumatra" and not sumatra:
         print(
@@ -568,22 +512,15 @@ def main() -> int:
     print(f"Folder:  {print_folder.resolve()}")
     print(f"Files:   {len(files)}")
     print(f"PDF engine: {PDF_PRINT_ENGINE!r}")
-    print(f"PDF trays: white={PDF_SETTINGS_MAIN_WHITE!r}, yellow={PDF_SETTINGS_TRAY1_YELLOW!r}, pink={PDF_SETTINGS_TRAY2_PINK!r}")
+    print(f"Pink settings: {PDF_SETTINGS_TRAY2_PINK!r}")
     if _queue_routing_ready():
-        print(
-            "PDF queue routing: "
-            f"white={PDF_QUEUE_WHITE!r}, "
-            f"yellow={PDF_QUEUE_YELLOW!r}, "
-            f"pink={PDF_QUEUE_PINK!r}"
-        )
+        print(f"PDF queue routing: pink={PDF_QUEUE_PINK!r}")
     elif USE_PDF_QUEUE_ROUTING:
         print(
-            "PDF queue routing requested, but one or more queue names are empty; "
+            "PDF queue routing requested, but pink queue name is empty; "
             "falling back to bin= tray routing on PRINTER_NAME.",
             file=sys.stderr,
         )
-    if not PRINT_ONLY_PDF:
-        print(f"Image default settings: {PRINT_SETTINGS!r}")
     print()
 
     errors: list[str] = []
@@ -591,32 +528,13 @@ def main() -> int:
         ext = path.suffix.lower()
         try:
             if ext == ".pdf":
-                rule = pdf_rule_and_settings(path.stem, printer)
-                settings, label, target_printer, copies = rule
+                if not is_wrt_related(path.stem):
+                    print(f"  SKIP         {path.name} (not wrt-related)")
+                    continue
+                settings, label, target_printer, copies = pink_rule_settings(printer)
                 if PDF_PRINT_ENGINE == "sumatra" and sumatra:
-                    # ✅ Normal prints (unchanged)
                     for _ in range(copies):
                         print_pdf_sumatra(path, target_printer, sumatra, settings)
-
-                    # ✅ Extra scaled-down print ONLY for white prints
-                    # ✅ Extra scaled-down print ONLY for WHITE prints (reliable)
-                    # ✅ Extra scaled-down print ONLY for WHITE prints
-                    # White = anything that matched "print" OR defaulted to white
-                    print(f"DEBUG: label = '{label}'")
-                    is_white = "print" in path.stem.lower()
-
-                    if is_white:
-                        scaled_pdf = create_scaled_pdf(path, 0.6)
-
-                        try:
-                            print_pdf_sumatra(scaled_pdf, target_printer, sumatra, settings)
-                            print(f"  OK (scaled 60%) {scaled_pdf.name}")
-                        finally:
-                            try:
-                                scaled_pdf.unlink()
-                            except Exception:
-                                pass
-
                     print(
                         f"  OK (Sumatra) {path.name} → {label} x{copies} on {target_printer} [{settings}]"
                     )
@@ -627,13 +545,8 @@ def main() -> int:
                         f"  OK (shell)   {path.name} → {label} x{copies} on {target_printer}",
                     )
                     time.sleep(SHELLEXECUTE_PRINT_DELAY_SEC)
-            elif ext in IMAGE_EXTENSIONS:
-                print_image_devmode(path, printer)
-                print(f"  OK (image)   {path.name}")
             else:
-                print_via_shell_execute(path)
-                print(f"  OK (shell)   {path.name}")
-                time.sleep(SHELLEXECUTE_PRINT_DELAY_SEC)
+                print(f"  SKIP         {path.name} (unsupported type)")
         except Exception as e:
             msg = f"{path.name}: {e}"
             errors.append(msg)

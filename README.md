@@ -1,6 +1,7 @@
-# One-Click-Print-WRTS-INS-BLUEPRINTS
+# One-Click-Print-WRTS
 
 Windows one-click printing utility for File Explorer workflows.
+This version prints only WRT-related PDFs, in pink tray settings.
 
 This project prints all supported files from one folder (non-recursive), either:
 - by passing a folder path,
@@ -9,7 +10,7 @@ This project prints all supported files from one folder (non-recursive), either:
 
 ## Included files
 
-- `one_click_print.py` - main script.
+- `one_click_print_wrts.py` - main script.
 - `Run One-Click Print.bat` - launcher you can double-click, run from cmd, or drag/drop a folder onto.
 - `Install Context Menu (Show More Options).bat` - adds a File Explorer empty-space right-click entry.
 - `Uninstall Context Menu (Show More Options).bat` - removes that entry.
@@ -20,7 +21,7 @@ This project prints all supported files from one folder (non-recursive), either:
 1. Install Python 3.11+ (Windows).
 2. In this project folder:
    - `python -m pip install -r requirements.txt`
-3. Open `one_click_print.py` and set:
+3. Open `one_click_print_wrts.py` and set:
    - `PRINT_FOLDER` to your usual folder.
    - `PRINTER_NAME` to your exact Windows printer queue name, or keep `None` for default printer.
 
@@ -36,51 +37,31 @@ This project prints all supported files from one folder (non-recursive), either:
 
 ### Option C: Run from terminal
 
-- `python one_click_print.py "D:\Jobs\Today"`
-- `python one_click_print.py --pick`
+- `python one_click_print_wrts.py "D:\Jobs\Today"`
+- `python one_click_print_wrts.py --pick`
 
 ### Optional environment variable
 
 - PowerShell (current session):
   - `$env:ONE_CLICK_PRINT_FOLDER = "D:\Jobs\Today"`
-  - `python .\one_click_print.py`
+  - `python .\one_click_print_wrts.py`
 
-### Option D: Add to Explorer "Show more options"
+### Option D: Add to Explorer "Show more options" (automatic installer)
 
-1. Run `Install Context Menu (Show More Options).bat` once.
+1. Run:
+   - `Run One-Click Print.bat --install-context`
 2. In File Explorer, open any folder.
 3. Right-click on empty space in the folder.
 4. Click `Show more options`.
-5. Click `ONE-CLICK-PRINT-GENERAL`.
+5. Click `ONE-CLICK-PRINT-WRTS`.
 
-To remove it later, run `Uninstall Context Menu (Show More Options).bat`.
+To remove it later, run:
+- `Run One-Click Print.bat --uninstall-context`
 
-### Option E: Manual Registry Editor setup (no installer script, Recommended)
-If you prefer to add the right-click entry manually:
-
-1. Press `Win + R`, type `regedit`, press Enter.
-2. Go to:
-   - `HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell`
-3. Create a new key named:
-   - `ONE-CLICK-PRINT-GENERAL`
-4. Inside that key, set:
-   - `(Default)` = `ONE-CLICK-PRINT-GENERAL`
-   - `Icon` (String Value) = `imageres.dll,-5324`
-5. Under `ONE-CLICK-PRINT-GENERAL`, create subkey:
-   - `command`
-6. Set `command` `(Default)` to:
-   - `cmd.exe /c ""C:\Users\order entry\OneDrive\Desktop\Programming Projects\ONE-CLICK-PRINT-GENERAL\Run One-Click Print.bat" "%V""`
-
-Notes:
-- `%V` passes the current folder path (the folder where you right-clicked empty space).
-- If your project folder moves, update the full path in the `command` value.
-
-To remove manually, delete:
-- `HKEY_CURRENT_USER\Software\Classes\Directory\Background\shell\ONE-CLICK-PRINT-GENERAL`
+No manual registry editing is required anymore.
 
 ## Notes
 
-- PDF and non-image documents use Windows `ShellExecute("print")` unless `PDFtoPrinter.exe` is installed.
-- If available at `C:\Program Files\PDFtoPrinter\PDFtoPrinter.exe`, PDFs are sent directly to your selected queue first.
-- Image files (`png`, `jpg`, etc.) print through Pillow + pywin32.
+- Only WRT-related PDFs are printed (`writeup`, `wrt`, `cam`, `multi`, `2nd op`, `wickman`, `dav`, `davenport`).
+- Non-matching files are ignored.
 - This script is intended for Windows only.
